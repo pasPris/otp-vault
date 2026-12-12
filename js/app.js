@@ -5,156 +5,10 @@ import { makeEntry, generatePassword, hostOf, safeHref } from './model.js';
 import { scanImage, startCameraScan, cameraAvailable } from './qr.js';
 import { t, LANGUAGES, getLanguage, setLanguage, applyTranslations } from './i18n.js';
 import { icon } from './icons.js';
+import * as clipit from './clipit/ui.js';
+import { $, h, iconButton, field, busy, toast, openDialog, closeAllDialogs, confirmDialog, messageDialog, passwordInput, askPassword, download, MIN_PASSWORD } from './dom.js';
 
-export const APP_VERSION = '1.0.0';
-const MIN_PASSWORD = 8;
-
-// ---------- DOM helpers ----------
-
-const $ = (sel, root = document) => root.querySelector(sel);
-
-function h(tag, props, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value') el.value = v;
-    else if (k === 'checked') el.checked = !!v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of children.flat(Infinity)) {
-    if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
-  }
-  return el;
-}
-
-function iconButton(name, label, onclick, extra = '') {
-  return h('button', { type: 'button', class: `icon-btn ${extra}`, title: label, 'aria-label': label, onclick }, icon(name));
-}
-
-function field(label, control, extra) {
-  return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control, extra || null);
-}
-
-function busy(button, on) {
-  if (on) {
-    button.dataset.label = button.textContent;
-    button.textContent = t('common.working');
-    button.disabled = true;
-  } else {
-    if (button.dataset.label) button.textContent = button.dataset.label;
-    button.disabled = false;
-  }
-}
-
-let toastTimer = null;
-function toast(message, { action, onAction, error } = {}) {
-  const el = $('#toast');
-  el.replaceChildren(h('span', {}, message));
-  if (action) el.append(h('button', { type: 'button', class: 'btn small', onclick: onAction }, action));
-  el.classList.toggle('error', !!error);
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, action ? 15000 : 3000);
-}
-
-/** Every dialog is a fresh <dialog>, so they stack and clean up after themselves. */
-function openDialog(title, content, { onClose, className = '' } = {}) {
-  let value;
-  let resolve;
-  const result = new Promise(r => { resolve = r; });
-  const dlg = h('dialog', { class: `dlg ${className}` },
-    h('div', { class: 'dlg-head' },
-      h('h2', {}, title),
-      iconButton('x', t('common.close'), () => dlg.close())),
-    h('div', { class: 'dlg-body' }, content));
-  dlg.addEventListener('close', () => {
-    try { onClose?.(); } finally {
-      dlg.remove();
-      resolve(value);
-    }
-  });
-  document.body.append(dlg);
-  dlg.showModal();
-  return { dlg, result, close: v => { value = v; dlg.close(); } };
-}
-
-function closeAllDialogs() {
-  document.querySelectorAll('dialog').forEach(d => d.close());
-}
-
-function confirmDialog(message, { okLabel = t('common.confirm'), danger = false, title = t('common.areYouSure') } = {}) {
-  let d;
-  d = openDialog(title, [
-    h('p', {}, message),
-    h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'btn', onclick: () => d.close(false) }, t('common.cancel')),
-      h('button', { type: 'button', class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => d.close(true) }, okLabel)),
-  ]);
-  return d.result.then(v => v === true);
-}
-
-function messageDialog(title, message) {
-  let d;
-  d = openDialog(title, [
-    h('p', {}, message),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => d.close() }, t('common.ok'))),
-  ]);
-  return d.result;
-}
-
-function passwordInput(attrs = {}) {
-  const input = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', ...attrs });
-  const toggle = iconButton('eye', t('common.show'), () => {
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    toggle.replaceChildren(icon(show ? 'eye-off' : 'eye'));
-    toggle.title = show ? t('common.hide') : t('common.show');
-  });
-  return { input, toggle, wrap: h('div', { class: 'input-group' }, input, toggle) };
-}
-
-/** Asks for a password; with confirm, asks twice. Resolves to the string or undefined. */
-function askPassword(title, { confirm = false, hint = '', okLabel = t('common.continue'), check } = {}) {
-  const p1 = passwordInput({ required: true, autocomplete: confirm ? 'new-password' : 'current-password' });
-  const p2 = confirm ? passwordInput({ required: true, autocomplete: 'new-password' }) : null;
-  const err = h('p', { class: 'error', role: 'alert' });
-  const ok = h('button', { type: 'submit', class: 'btn primary' }, okLabel);
-  let d;
-  const form = h('form', {
-    onsubmit: async e => {
-      e.preventDefault();
-      const v = p1.input.value;
-      if (confirm && v.length < MIN_PASSWORD) { err.textContent = t('setup.tooShort', { n: MIN_PASSWORD }); return; }
-      if (confirm && v !== p2.input.value) { err.textContent = t('setup.mismatch'); return; }
-      if (check) {
-        busy(ok, true);
-        const msg = await check(v);
-        busy(ok, false);
-        if (msg) { err.textContent = msg; p1.input.select(); return; }
-      }
-      d.close(v);
-    },
-  },
-  hint ? h('p', { class: 'muted' }, hint) : null,
-  field(t('common.password'), p1.wrap),
-  p2 ? field(t('setup.confirm'), p2.wrap) : null,
-  err,
-  h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, t('common.cancel')), ok));
-  d = openDialog(title, form);
-  p1.input.focus();
-  return d.result;
-}
-
-function download(filename, text, type = 'application/json') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = h('a', { href: url, download: filename });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
+export const APP_VERSION = '1.1.0';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -175,7 +29,7 @@ async function copy(text, what) {
     document.execCommand('copy');
     ta.remove();
   }
-  const secs = vault.isUnlocked() ? vault.data().settings.clipboardSeconds : 0;
+  const secs = vault.isUnlocked() ? vault.data().settings.clipboardSeconds : 30;
   toast(secs ? t('toast.copiedClear', { what, n: secs }) : t('toast.copied', { what }));
   clearTimeout(clipTimer);
   if (secs > 0) {
@@ -187,7 +41,7 @@ async function copy(text, what) {
 
 // ---------- Screens ----------
 
-const screens = ['loading', 'setup', 'lock', 'app'];
+const screens = ['loading', 'setup', 'lock', 'app', 'clipit'];
 function showScreen(name) {
   for (const s of screens) $(`#screen-${s}`).hidden = s !== name;
 }
@@ -218,8 +72,62 @@ function lockApp() {
   for (const id of ['#codes-list', '#passwords-list', '#settings-content']) $(id).replaceChildren();
   $('#codes-search').value = '';
   $('#passwords-search').value = '';
-  showLock();
+  stopTicker();
+  // A ClipIt transfer keeps going: only its vault features are switched off.
+  if (clipit.isOpen()) clipit.onVaultChange();
+  else showLock();
 }
+
+/** Where to go when leaving ClipIt. */
+function leaveClipIt() {
+  if (vault.isUnlocked()) enterApp();
+  else if (vault.isSetUp()) showLock();
+  else showScreen('setup');
+}
+
+async function unlockForClipIt() {
+  if (vault.isUnlocked()) return true;
+  if (!vault.isSetUp()) {
+    await messageDialog(t('clip.title'), t('clip.noVault'));
+    return false;
+  }
+  const pw = await askPassword(t('lock.title'), {
+    hint: t('clip.unlockHint'),
+    okLabel: t('lock.submit'),
+    check: async v => ((await vault.unlockWithPassword(v)) ? null : t('lock.wrong')),
+  });
+  if (pw === undefined) return false;
+  lastActivity = Date.now();
+  clipit.onVaultChange();
+  return true;
+}
+
+clipit.initClipIt({
+  showScreen,
+  onExit: leaveClipIt,
+  copy,
+  vault: {
+    isUnlocked: () => vault.isUnlocked(),
+    items: () => (vault.isUnlocked() ? { entries: vault.data().entries, accounts: vault.data().accounts } : { entries: [], accounts: [] }),
+  },
+  async saveItem(item) {
+    if (!(await unlockForClipIt())) return false;
+    const d = item?.data || {};
+    if (item?.kind === 'account') {
+      const added = await addAccounts([otp.makeAccount(d)]);
+      toast(added ? t('codes.added', { n: 1 }) : t('import.duplicates', { n: 1 }));
+    } else if (item?.kind === 'entry') {
+      const added = addEntries([makeEntry({ title: d.title, username: d.username, password: d.password, url: d.url, notes: d.notes })]);
+      await vault.save();
+      toast(added ? t('toast.saved') : t('import.duplicates', { n: 1 }));
+    } else {
+      throw new Error('unknown item');
+    }
+    return true;
+  },
+});
+
+for (const b of document.querySelectorAll('[data-open-clipit]')) b.addEventListener('click', () => clipit.open());
 
 // Setup
 $('#setup-form').addEventListener('submit', async e => {
@@ -980,6 +888,15 @@ function registerServiceWorker() {
 
 // ---------- Boot ----------
 
+/** Handles a ClipIt pairing link in the address bar; the secret is removed from it at once. */
+function openClipItLink() {
+  const hash = location.hash;
+  if (!hash.includes('clipit=')) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  clipit.open({ link: hash });
+  return true;
+}
+
 async function boot() {
   applyTranslations();
   registerServiceWorker();
@@ -990,6 +907,9 @@ async function boot() {
     $('#loading-text').textContent = t('app.storageError');
     return;
   }
+  // Opened from a ClipIt QR code scanned with the phone's camera app.
+  addEventListener('hashchange', openClipItLink);
+  if (openClipItLink()) return;
   if (!vault.isSetUp()) {
     showScreen('setup');
     $('#setup-pw').focus();

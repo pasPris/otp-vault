@@ -15,6 +15,15 @@ const ICONS = {
   camera: [['path', { d: 'M3 8a2 2 0 0 1 2-2h2l2-3h6l2 3h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }], ['circle', { cx: 12, cy: 13, r: 4 }]],
   image: [['rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }], ['circle', { cx: 9, cy: 9, r: 1.5 }], ['path', { d: 'M21 15l-5-5L5 21' }]],
   external: [['path', { d: 'M14 4h6v6M10 14 20 4M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5' }]],
+  'arrow-left': [['path', { d: 'M19 12H5M12 19l-7-7 7-7' }]],
+  sliders: [['path', { d: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' }]],
+  send: [['path', { d: 'M22 2 11 13M22 2l-7 20-4-9-9-4z' }]],
+  file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6' }]],
+  key: [['circle', { cx: 7.5, cy: 15.5, r: 4.5 }], ['path', { d: 'M10.7 12.3 21 2M17 6l3 3M15 8l2 2' }]],
+  transfer: [['path', { d: 'M4 7h15l-4-4M20 17H5l4 4' }]],
+  download: [['path', { d: 'M12 3v12M7 10l5 5 5-5M5 21h14' }]],
+  shield: [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }], ['path', { d: 'M9 12l2 2 4-4' }]],
+  qr: [['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1 }], ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1 }], ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1 }], ['path', { d: 'M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3' }]],
   dice: [['rect', { x: 3, y: 3, width: 18, height: 18, rx: 4 }], ['circle', { cx: 8, cy: 8, r: 1.2 }], ['circle', { cx: 16, cy: 16, r: 1.2 }], ['circle', { cx: 12, cy: 12, r: 1.2 }], ['circle', { cx: 16, cy: 8, r: 1.2 }], ['circle', { cx: 8, cy: 16, r: 1.2 }]],
 };
 

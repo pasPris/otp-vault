@@ -42,6 +42,46 @@ backup to copy it to another device.
 | Any app that shows `otpauth://` links or QR codes | Scan, paste the link, or type the setup key. |
 | Chrome / Edge / Firefox / Bitwarden / 1Password passwords | Export to CSV, then **Settings → Import**. Bitwarden's `login_totp` column becomes 2FA accounts too. |
 
+## ClipIt: send between two devices
+
+ClipIt sends text, passwords, 2FA accounts and files of any size between two
+devices, directly and end-to-end encrypted. Open it from the ⇄ button in the
+header, or from the lock or setup screen (it works without unlocking).
+
+1. **Receive mode** (*Show QR code*): the device shows a QR code. It changes
+   every 10 seconds (configurable in ClipIt settings, 5–300 s) and is only good
+   for one connection.
+2. **Send mode** (*Scan QR code*): the other device scans it with ClipIt's
+   camera, a photo of it, or a pasted link. A phone's own camera app works too:
+   the code is a link that opens the app straight into ClipIt.
+3. Both screens show the same **6-digit safety code**. After that, both sides can
+   send in both directions: text (optionally hidden on the other screen),
+   items from the vault (the other side can *Save to vault*), and files
+   (the receiver accepts or declines each one; very large files are written
+   straight to disk where the browser allows it).
+
+How it is secured:
+
+```
+QR code = app link + one-time id + 256-bit secret (never leaves the two devices)
+secret ──HKDF──► relay topics + keys that seal the WebRTC offer/answer (AES-GCM)
+offer/answer carry ephemeral ECDH P-256 keys and the DTLS fingerprints
+ECDH ──HKDF (salted with the QR secret)──► per-direction AES-256-GCM keys
+data channel: DTLS (WebRTC) + AES-GCM with counters (replay/reorder rejected)
+```
+
+- Data goes **peer-to-peer** over a WebRTC data channel. Nothing is stored on a
+  server.
+- To find each other, the two devices exchange two small **sealed** messages
+  through public MQTT relays (`broker.emqx.io`, `broker.hivemq.com`, both used
+  at once; changeable in ClipIt settings). The relays only ever see ciphertext
+  they cannot open or forge, so they cannot read anything or slip in between.
+  Someone who did not scan the QR code cannot connect.
+- STUN servers (Google, Cloudflare) only tell each device its public address.
+  There is **no TURN relay by default**, so two devices behind strict NATs
+  (some mobile carriers, corporate networks) may fail to connect. Being on the
+  same Wi-Fi always works. You can add your own TURN server in ClipIt settings.
+
 ## Security model
 
 ```
@@ -64,7 +104,8 @@ data key ──AES-256-GCM──► the whole vault (2FA secrets, passwords, set
 - Clipboard is cleared after copying (configurable, best-effort: browsers only
   allow it while the app is focused).
 - Strict Content-Security-Policy: only the app's own files can run; no inline
-  scripts, no network access other than its own origin.
+  scripts. Network access is limited to its own origin, plus secure WebSockets
+  (`wss:`) for ClipIt's rendezvous relays, used only while ClipIt is connecting.
 - **There is no recovery.** Forget the master password and the data is gone.
   Keep an encrypted backup (Settings → Encrypted backup) somewhere off the
   device.
@@ -74,7 +115,9 @@ data key ──AES-256-GCM──► the whole vault (2FA secrets, passwords, set
 | Path | Role |
 | --- | --- |
 | `index.html`, `css/app.css` | Page shell and styles |
-| `js/app.js` | UI: screens, codes, passwords, settings, dialogs |
+| `js/app.js` | UI: screens, codes, passwords, settings |
+| `js/dom.js` | Shared DOM helpers and dialogs |
+| `js/clipit/` | ClipIt: `protocol.js` (keys, sealing, framing), `relay.js` (MQTT over WebSocket), `session.js` (WebRTC, transfers), `ui.js`, `settings.js` |
 | `js/vault.js` | Create/unlock/lock/save, passkeys, backups |
 | `js/crypto.js` | WebCrypto key derivation, wrapping, encryption |
 | `js/store.js` | IndexedDB key/value storage |
@@ -82,7 +125,8 @@ data key ──AES-256-GCM──► the whole vault (2FA secrets, passwords, set
 | `js/importers.js` | Aegis, 2FAS, CSV import and CSV export |
 | `js/model.js` | Password entries and the password generator |
 | `js/qr.js` | QR scanning from camera or image |
+| `vendor/` | jsQR (decoding) and qrcode-generator (drawing ClipIt codes), both MIT |
 | `js/i18n.js` | English and French text |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and installability (bump `VERSION` in `sw.js` when you change files) |
 | `scripts/` | Local server and icon generator |
-| `tests/` | RFC 4226/6238 test vectors, import formats, crypto |
+| `tests/` | RFC 4226/6238 test vectors, import formats, crypto, ClipIt protocol |
