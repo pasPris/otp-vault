@@ -1,0 +1,13 @@
+{
+  "name": "otp-vault",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline authenticator (TOTP/HOTP) and password vault PWA, encrypted on your device.",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

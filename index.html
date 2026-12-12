@@ -1,50 +1,95 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SecureAuth PWA</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#4338ca">
+  <meta name="description" content="Offline authenticator (TOTP/HOTP) and password vault, encrypted on your device.">
+  <title>OTP Vault</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-100">
-
-  <!-- Navigation -->
-  <header class="flex justify-between items-center p-4 bg-white dark:bg-gray-800 shadow">
-    <h1 class="text-xl font-bold">SecureAuth</h1>
-    <nav class="space-x-4">
-      <button onclick="showSection('otp')" class="nav-btn">Authenticator</button>
-      <button onclick="showSection('vault')" class="nav-btn">Vault</button>
-      <button onclick="showSection('settings')" class="nav-btn">Settings</button>
-    </nav>
-  </header>
-
-  <!-- App Sections -->
-  <main class="p-4 space-y-6">
-    <section id="otp-section" class="hidden"></section>
-    <section id="vault-section" class="hidden">
-      <!-- Vault UI will be rendered here -->
-    </section>
-    <section id="settings-section" class="hidden">
-      <!-- Settings UI goes here -->
-    </section>
-  </main>
-
-  <!-- Modals -->
-  <div id="modals">
-    <!-- Modals dynamically inserted here -->
+<body>
+  <div id="screen-loading" class="screen center">
+    <p id="loading-text" class="muted" data-i18n="app.loading">Loading…</p>
   </div>
 
-  <!-- Scripts -->
-  <script src="main.js" type="module"></script>
+  <section id="screen-setup" class="screen center" hidden>
+    <form id="setup-form" class="auth-card card" autocomplete="off">
+      <img src="icons/icon.svg" alt="" class="auth-logo" width="64" height="64">
+      <h1 data-i18n="setup.title">Create your vault</h1>
+      <p class="muted" data-i18n="setup.intro"></p>
+      <label class="field">
+        <span class="field-label" data-i18n="setup.password"></span>
+        <input id="setup-pw" type="password" autocomplete="new-password" required>
+      </label>
+      <label class="field">
+        <span class="field-label" data-i18n="setup.confirm"></span>
+        <input id="setup-pw2" type="password" autocomplete="new-password" required>
+      </label>
+      <p class="warning small" data-i18n="setup.warning"></p>
+      <p id="setup-error" class="error" role="alert"></p>
+      <button id="setup-submit" type="submit" class="btn primary wide" data-i18n="setup.submit">Create vault</button>
+    </form>
+  </section>
 
-  <style>
-    .nav-btn {
-      @apply px-3 py-2 rounded text-sm font-medium hover:bg-blue-100 dark:hover:bg-blue-700;
-    }
-    .input-field {
-      @apply px-4 py-2 border rounded w-full bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-sm;
-    }
-  </style>
+  <section id="screen-lock" class="screen center" hidden>
+    <form id="unlock-form" class="auth-card card" autocomplete="off">
+      <img src="icons/icon.svg" alt="" class="auth-logo" width="64" height="64">
+      <h1 data-i18n="lock.title">Vault locked</h1>
+      <p class="muted" data-i18n="app.tagline"></p>
+      <label class="field">
+        <span class="field-label" data-i18n="lock.password"></span>
+        <input id="unlock-pw" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="unlock-error" class="error" role="alert"></p>
+      <button id="unlock-submit" type="submit" class="btn primary wide" data-i18n="lock.submit">Unlock</button>
+      <button id="unlock-passkey" type="button" class="btn wide" data-i18n="lock.passkey" hidden></button>
+    </form>
+  </section>
+
+  <div id="screen-app" class="screen" hidden>
+    <header class="topbar">
+      <div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>OTP Vault</span></div>
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="codes" data-i18n="tabs.codes">Codes</button>
+        <button type="button" role="tab" data-tab="passwords" data-i18n="tabs.passwords">Passwords</button>
+        <button type="button" role="tab" data-tab="settings" data-i18n="tabs.settings">Settings</button>
+      </nav>
+      <button id="lock-btn" type="button" class="icon-btn" data-i18n-title="tabs.lock">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </button>
+    </header>
+
+    <main>
+      <section id="view-codes" class="view">
+        <div class="toolbar">
+          <input id="codes-search" type="search" data-i18n-placeholder="codes.searchPh" autocomplete="off">
+          <button id="codes-add" type="button" class="btn primary" data-i18n="codes.add">Add</button>
+        </div>
+        <div id="codes-list" class="list codes-grid"></div>
+      </section>
+
+      <section id="view-passwords" class="view" hidden>
+        <div class="toolbar">
+          <input id="passwords-search" type="search" data-i18n-placeholder="pw.searchPh" autocomplete="off">
+          <button id="passwords-add" type="button" class="btn primary" data-i18n="pw.add">Add</button>
+        </div>
+        <div id="passwords-list" class="list"></div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <div id="settings-content" class="stack"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

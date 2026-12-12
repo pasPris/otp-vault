@@ -1,0 +1,5 @@
+node_modules/
+*.log
+# Never commit exports or backups of a real vault
+otp-vault-backup-*.json
+otp-vault-*UNENCRYPTED*
