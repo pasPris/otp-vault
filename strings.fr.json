@@ -1,0 +1,19 @@
+{
+  "app.title": "SecureAuth",
+  "nav.otp": "Authentificateur",
+  "nav.vault": "Coffre",
+  "nav.settings": "Paramètres",
+  "otp.title": "Authentificateur",
+  "otp.add": "+ Ajouter OTP",
+  "vault.title": "Coffre de Mots de Passe",
+  "vault.add": "+ Ajouter une Entrée",
+  "vault.all": "Toutes les Catégories",
+  "settings.title": "Paramètres",
+  "settings.language": "Langue :",
+  "settings.wipe": "Effacer Toutes les Données",
+  "modal.save": "Enregistrer",
+  "modal.cancel": "Annuler",
+  "modal.delete": "Supprimer",
+  "modal.edit": "Modifier",
+  "modal.close": "Fermer"
+}

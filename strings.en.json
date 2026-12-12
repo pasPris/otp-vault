@@ -1,0 +1,19 @@
+{
+  "app.title": "SecureAuth",
+  "nav.otp": "Authenticator",
+  "nav.vault": "Vault",
+  "nav.settings": "Settings",
+  "otp.title": "Authenticator",
+  "otp.add": "+ Add OTP",
+  "vault.title": "Password Vault",
+  "vault.add": "+ Add Entry",
+  "vault.all": "All Categories",
+  "settings.title": "Settings",
+  "settings.language": "Language:",
+  "settings.wipe": "Wipe All Data",
+  "modal.save": "Save",
+  "modal.cancel": "Cancel",
+  "modal.delete": "Delete",
+  "modal.edit": "Edit",
+  "modal.close": "Close"
+}

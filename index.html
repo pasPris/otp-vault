@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecureAuth PWA</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" />
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-100">
+
+  <!-- Navigation -->
+  <header class="flex justify-between items-center p-4 bg-white dark:bg-gray-800 shadow">
+    <h1 class="text-xl font-bold">SecureAuth</h1>
+    <nav class="space-x-4">
+      <button onclick="showSection('otp')" class="nav-btn">Authenticator</button>
+      <button onclick="showSection('vault')" class="nav-btn">Vault</button>
+      <button onclick="showSection('settings')" class="nav-btn">Settings</button>
+    </nav>
+  </header>
+
+  <!-- App Sections -->
+  <main class="p-4 space-y-6">
+    <section id="otp-section" class="hidden"></section>
+    <section id="vault-section" class="hidden">
+      <!-- Vault UI will be rendered here -->
+    </section>
+    <section id="settings-section" class="hidden">
+      <!-- Settings UI goes here -->
+    </section>
+  </main>
+
+  <!-- Modals -->
+  <div id="modals">
+    <!-- Modals dynamically inserted here -->
+  </div>
+
+  <!-- Scripts -->
+  <script src="main.js" type="module"></script>
+
+  <style>
+    .nav-btn {
+      @apply px-3 py-2 rounded text-sm font-medium hover:bg-blue-100 dark:hover:bg-blue-700;
+    }
+    .input-field {
+      @apply px-4 py-2 border rounded w-full bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-sm;
+    }
+  </style>
+</body>
+</html>
