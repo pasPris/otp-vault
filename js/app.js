@@ -6,9 +6,9 @@ import { scanImage, startCameraScan, cameraAvailable } from './qr.js';
 import { t, LANGUAGES, getLanguage, setLanguage, applyTranslations } from './i18n.js';
 import { icon } from './icons.js';
 import * as clipit from './clipit/ui.js';
-import { $, h, iconButton, field, busy, toast, openDialog, closeAllDialogs, confirmDialog, messageDialog, passwordInput, askPassword, download, MIN_PASSWORD } from './dom.js';
+import { $, h, iconButton, field, busy, toast, openDialog, closeAllDialogs, confirmDialog, messageDialog, passwordInput, askPassword, passwordQrButton, scanPasswordQr, download, MIN_PASSWORD } from './dom.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -102,9 +102,25 @@ async function unlockForClipIt() {
   return true;
 }
 
+/**
+ * Asks the user to prove it is them (master password, or passkey if set up)
+ * before vault secrets leave the device. Resolves true when confirmed.
+ */
+async function confirmIdentity(reason) {
+  if (!vault.isUnlocked()) return false;
+  const answer = await askPassword(t('confirm.title'), {
+    hint: reason,
+    okLabel: t('confirm.ok'),
+    check: async pw => ((await vault.verifyPassword(pw)) ? '' : t('lock.wrong')),
+    alt: vault.hasPasskey() ? { label: t('confirm.passkey'), run: () => vault.verifyPasskey(), errorText: passkeyErrorText } : undefined,
+  });
+  return !!answer;
+}
+
 clipit.initClipIt({
   showScreen,
   onExit: leaveClipIt,
+  confirmIdentity,
   copy,
   vault: {
     isUnlocked: () => vault.isUnlocked(),
@@ -128,6 +144,28 @@ clipit.initClipIt({
 });
 
 for (const b of document.querySelectorAll('[data-open-clipit]')) b.addEventListener('click', () => clipit.open());
+
+// Master password from a QR code (the code's text is the password).
+{
+  const unlockPw = $('#unlock-pw');
+  const group = h('div', { class: 'input-group' });
+  unlockPw.replaceWith(group);
+  group.append(unlockPw, passwordQrButton(pw => {
+    unlockPw.value = pw;
+    $('#unlock-form').requestSubmit();
+  }));
+  $('#setup-error').before(h('button', {
+    type: 'button',
+    class: 'btn wide',
+    onclick: async e => {
+      const pw = await scanPasswordQr();
+      if (!pw) return;
+      $('#setup-pw').value = pw;
+      $('#setup-pw2').value = pw;
+      e.target.closest('button').textContent = t('pwqr.filled');
+    },
+  }, icon('qr'), ' ', t('pwqr.setup')));
+}
 
 // Setup
 $('#setup-form').addEventListener('submit', async e => {

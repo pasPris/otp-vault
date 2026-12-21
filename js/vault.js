@@ -192,6 +192,20 @@ export async function unlockWithPasskey() {
   await openWith(key);
 }
 
+/** Checks the passkey (user verification) without changing the vault's state. */
+export async function verifyPasskey() {
+  const pk = meta?.passkey;
+  if (!pk) throw new PasskeyError('not-enabled');
+  const prfSalt = c.b64ToBytes(pk.prfSalt);
+  const secret = await evaluatePrf(c.b64ToBytes(pk.credentialId), prfSalt);
+  try {
+    await c.unwrapDataKey(pk.wrap, await c.deriveKeyFromSecret(secret, prfSalt, PASSKEY_INFO));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- Encrypted backup files ----------
 
 export async function exportBackup(password) {

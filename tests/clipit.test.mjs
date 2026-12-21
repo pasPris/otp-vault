@@ -100,3 +100,23 @@ test('frames: large chunk survives', async () => {
   assert.ok(frame.length <= P.CHUNK_SIZE + 64, 'fits a 16 KiB data channel message plus overhead');
   assert.deepEqual(P.decodeFrame(await r.decrypt(frame)).data, data);
 });
+
+test('retry codes: both devices derive the same new one-time code, never the old one', async () => {
+  const first = P.newPairing();
+  const a = await P.nextPairing(first);
+  const b = await P.nextPairing(P.parseLink(P.buildLink('https://x/', first)));
+  assert.equal(a.id, b.id);
+  assert.deepEqual([...a.secret], [...b.secret]);
+  assert.match(a.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(a.secret.length, P.SECRET_BYTES);
+  assert.notEqual(a.id, first.id);
+  const c = await P.nextPairing(a);
+  assert.notEqual(c.id, a.id);
+  const ra = await P.deriveRendezvous(first);
+  const rb = await P.deriveRendezvous(a);
+  assert.notEqual(ra.offerTopic, rb.offerTopic);
+  // A message sealed for one attempt is useless in the next.
+  const box = await P.seal(ra.offerKey, { t: 'offer' }, ra.aad);
+  assert.equal(await P.unseal(rb.offerKey, box, rb.aad), null);
+  assert.ok(P.parseLink(P.buildLink('https://x/', a)), 'a retry code is a valid code');
+});

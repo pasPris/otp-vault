@@ -12,6 +12,7 @@ export const DEFAULT_ICE = [
 
 export const DEFAULTS = Object.freeze({
   refreshSeconds: 10,
+  expireMinutes: 2, // exchanged texts, items and in-memory files disappear after this; 0 = at disconnect
   deviceName: '',
   brokers: DEFAULT_BROKERS,
   iceServers: DEFAULT_ICE,

@@ -347,3 +347,5 @@ main { max-width: 960px; margin: 0 auto; padding: 1rem; padding-bottom: calc(2re
 .clip-picker { max-height: 50vh; overflow-y: auto; margin-top: .6rem; }
 .clip-pick { display: flex; align-items: center; gap: .75rem; padding: .6rem .8rem; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .clip-pick > .icon { color: var(--accent); flex: none; }
+.clip-retry { margin: 0; max-width: 32rem; padding: .5rem .75rem; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: .9rem; }
+.clip-expiry { margin-left: auto; font-variant-numeric: tabular-nums; }

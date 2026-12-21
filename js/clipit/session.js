@@ -5,11 +5,15 @@ import * as P from './protocol.js';
 import { Relay } from './relay.js';
 
 const OFFER_RETRY_MS = 2000;
-const CONNECT_TIMEOUT_MS = 45000;
+const ATTEMPT_TIMEOUT_MS = 30000;
 const ICE_GATHER_MS = 4000;
 const HIGH_WATER = 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 const READ_SIZE = 1024 * 1024;
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+
+const retryDelay = n => RETRY_DELAYS_MS[Math.min(n, RETRY_DELAYS_MS.length - 1)];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function waitIceGathering(pc) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
@@ -20,6 +24,10 @@ function waitIceGathering(pc) {
     pc.addEventListener('icegatheringstatechange', check);
   });
 }
+
+// Connecting never gives up on its own: a failed attempt is followed by
+// another one, with a new one-time code (derived by both devices from the
+// last one), until the devices connect or the user cancels.
 
 export class ClipSession extends EventTarget {
   /**
@@ -35,6 +43,8 @@ export class ClipSession extends EventTarget {
     this.rx = Promise.resolve();
     this.tx = Promise.resolve();
     this.timers = new Set();
+    this.token = 0; // changes whenever an attempt ends, so its late events are ignored
+    this.attempt = 0;
   }
 
   emit(type, detail = {}) {
@@ -46,11 +56,34 @@ export class ClipSession extends EventTarget {
     this.emit('state', { state });
   }
 
+  /** Ends the session for good (only once connected, or on a security failure). */
   fail(code, detail) {
     if (this.state === 'closed') return;
     console.warn('ClipIt:', code, detail || '');
     this.emit('error', { code });
     this.close(false);
+  }
+
+  /** A connection attempt failed: try again, until it works or the user cancels. */
+  attemptFailed(code, detail) {
+    if (this.state !== 'connecting') return;
+    console.warn('ClipIt: attempt failed, retrying:', code, detail || '');
+    this.attempt += 1;
+    this.emit('retry', { attempt: this.attempt, code });
+    if (this.role === 'receiver') this.receiverRetry();
+    else this.senderRetry();
+  }
+
+  /** Drops the current attempt's connection and keys. */
+  endAttempt() {
+    this.token += 1;
+    try { this.dc?.close(); this.pc?.close(); } catch { /* already closed */ }
+    this.dc = null;
+    this.pc = null;
+    this.keys = null;
+    this.codec = null;
+    this.rx = Promise.resolve();
+    this.tx = Promise.resolve();
   }
 
   later(fn, ms) {
@@ -59,70 +92,149 @@ export class ClipSession extends EventTarget {
     return id;
   }
 
+  /** Fails the attempt with this token if it is still connecting after the timeout. */
+  attemptTimeout(token) {
+    this.later(() => { if (this.token === token && this.state === 'connecting') this.attemptFailed('timeout'); }, ATTEMPT_TIMEOUT_MS);
+  }
+
   createPeerConnection() {
     const pc = new RTCPeerConnection({ iceServers: this.options.iceServers });
     this.pc = pc;
     pc.addEventListener('connectionstatechange', () => {
-      if (pc.connectionState === 'failed') this.fail('p2p-failed');
-      else if (pc.connectionState === 'closed' && this.state === 'ready') this.close(false);
+      if (pc !== this.pc) return;
+      if (pc.connectionState === 'failed') {
+        if (this.state === 'ready') this.fail('lost');
+        else this.attemptFailed('p2p-failed');
+      } else if (pc.connectionState === 'closed' && this.state === 'ready') this.close(false);
     });
     return pc;
+  }
+
+  /** Connects to the rendezvous relays, trying again until it works or the session is closed. */
+  async connectRelay() {
+    for (let n = 0; ; n++) {
+      try {
+        const relay = await new Relay(this.options.brokers).connect();
+        if (this.state === 'closed') { relay.close(); return null; }
+        this.relay = relay;
+        return relay;
+      } catch {
+        if (this.state === 'closed') return null;
+        this.emit('retry', { attempt: n + 1, code: 'relay-unreachable' });
+        await sleep(retryDelay(n));
+        if (this.state === 'closed') return null;
+      }
+    }
   }
 
   // ---------- receiver: shows rotating QR codes ----------
 
   async startReceiver({ baseUrl, refreshSeconds }) {
     this.role = 'receiver';
+    this.baseUrl = baseUrl;
+    this.refreshSeconds = refreshSeconds;
+    this.pairings = [];
     this.setState('waiting');
-    this.relay = await new Relay(this.options.brokers).connect();
-    if (this.state !== 'waiting') { this.relay.close(); return; }
+    if (!(await this.connectRelay())) return;
+    this.startRotation();
+  }
+
+  listen(entry) {
+    this.relay.subscribe(entry.rz.offerTopic, payload => this.onOffer(entry, payload));
+  }
+
+  /** Shows a new random code every refreshSeconds. */
+  startRotation() {
+    clearInterval(this.rotation);
+    for (const old of this.pairings) this.relay.unsubscribe(old.rz.offerTopic);
     this.pairings = [];
     const rotate = async () => {
       if (this.state !== 'waiting') return;
       const pairing = P.newPairing();
       const entry = { pairing, rz: await P.deriveRendezvous(pairing) };
+      if (this.state !== 'waiting') return;
       this.pairings.push(entry);
       // The previous code stays valid for one more period, for slow scans.
       while (this.pairings.length > 2) this.relay.unsubscribe(this.pairings.shift().rz.offerTopic);
-      this.relay.subscribe(entry.rz.offerTopic, payload => this.onOffer(entry, payload));
-      this.emit('qr', { link: P.buildLink(baseUrl, pairing), id: pairing.id, refreshSeconds, at: Date.now() });
+      this.listen(entry);
+      this.emit('qr', { link: P.buildLink(this.baseUrl, pairing), id: pairing.id, refreshSeconds: this.refreshSeconds, at: Date.now() });
     };
-    await rotate();
-    this.rotation = setInterval(rotate, refreshSeconds * 1000);
+    rotate();
+    this.rotation = setInterval(rotate, this.refreshSeconds * 1000);
   }
 
   async onOffer(entry, payload) {
     const msg = await P.unseal(entry.rz.offerKey, payload, entry.rz.aad);
-    if (!msg || msg.t !== 'offer' || typeof msg.sdp !== 'string' || typeof msg.pub !== 'string') return;
-    if (this.handshake) {
-      // The sender retries until it hears back: repeat our answer to it only.
-      if (this.handshake.sid === msg.sid && this.handshake.answer) this.relay?.publish(entry.rz.answerTopic, this.handshake.answer);
-      return;
+    if (!msg || msg.t !== 'offer' || typeof msg.sid !== 'string' || typeof msg.sdp !== 'string' || typeof msg.pub !== 'string') return;
+    if (this.state !== 'waiting' && this.state !== 'connecting') return;
+    const current = this.handshake;
+    if (current) {
+      // The sender repeats its offer until it hears back: repeat our answer.
+      if (current.entry === entry && current.sid === msg.sid) {
+        if (current.answer) this.relay?.publish(entry.rz.answerTopic, current.answer);
+        return;
+      }
+      // The sender gave up on this attempt and started another one, on the
+      // same code (it never got our answer) or on the next one: follow it.
+      if (current.entry !== entry && entry !== this.next) return;
+      this.attempt += 1;
+      this.emit('retry', { attempt: this.attempt, code: 'peer' });
+      this.endAttempt();
+      if (current.entry !== entry) this.relay.unsubscribe(current.entry.rz.offerTopic);
     }
-    if (this.state !== 'waiting') return;
-    this.handshake = { sid: msg.sid };
+    const token = this.token;
+    this.handshake = { sid: msg.sid, entry };
     clearInterval(this.rotation);
     for (const other of this.pairings) if (other !== entry) this.relay.unsubscribe(other.rz.offerTopic);
+    this.pairings = [];
     this.setState('connecting');
-    this.later(() => { if (this.state === 'connecting') this.fail('timeout'); }, CONNECT_TIMEOUT_MS);
+    this.attemptTimeout(token);
     try {
+      // If this attempt fails, the sender switches to the next code: listen for it now.
+      const next = await P.nextPairing(entry.pairing);
+      const nextEntry = { pairing: next, rz: await P.deriveRendezvous(next) };
+      if (this.token !== token) return;
+      if (this.next && this.next !== entry) this.relay.unsubscribe(this.next.rz.offerTopic);
+      this.next = nextEntry;
+      this.listen(nextEntry);
+
       const ecdh = await P.generateEcdh();
       const pc = this.createPeerConnection();
-      pc.addEventListener('datachannel', e => this.attachChannel(e.channel));
+      pc.addEventListener('datachannel', e => { if (pc === this.pc) this.attachChannel(e.channel); });
       await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
       await pc.setLocalDescription(await pc.createAnswer());
       await waitIceGathering(pc);
+      if (this.token !== token) return;
       this.keys = await P.deriveSession({
         privateKey: ecdh.privateKey, offerPub: P.fromB64url(msg.pub), answerPub: ecdh.pub,
         secret: entry.pairing.secret, id: entry.pairing.id, role: 'receiver',
       });
-      this.handshake.answer = await P.seal(entry.rz.answerKey, {
+      const answer = await P.seal(entry.rz.answerKey, {
         t: 'answer', sid: msg.sid, sdp: pc.localDescription.sdp, pub: P.b64url(ecdh.pub),
       }, entry.rz.aad);
-      this.relay.publish(entry.rz.answerTopic, this.handshake.answer);
+      if (this.token !== token) return;
+      this.handshake.answer = answer;
+      this.relay.publish(entry.rz.answerTopic, answer);
     } catch (e) {
-      this.fail('handshake', e);
+      if (this.token === token) this.attemptFailed('handshake', e);
     }
+  }
+
+  receiverRetry() {
+    const failed = this.handshake;
+    this.handshake = null;
+    this.endAttempt();
+    if (failed) {
+      // This code is used up. Tell the sender now, so it switches to the next
+      // code (which we already listen for) without waiting for its timeout.
+      const { rz } = failed.entry;
+      P.seal(rz.answerKey, { t: 'retry', sid: failed.sid }, rz.aad)
+        .then(box => this.relay?.publish(rz.answerTopic, box))
+        .finally(() => this.relay?.unsubscribe(rz.offerTopic));
+    }
+    this.setState('waiting');
+    // Fresh codes too, in case the other device has to scan again.
+    this.startRotation();
   }
 
   // ---------- sender: scanned the QR code ----------
@@ -132,45 +244,79 @@ export class ClipSession extends EventTarget {
     const pairing = typeof link === 'string' ? P.parseLink(link) : link;
     if (!pairing) throw new P.ClipError('bad-link');
     this.setState('connecting');
-    this.later(() => { if (this.state === 'connecting') this.fail('timeout'); }, CONNECT_TIMEOUT_MS);
-    const rz = await P.deriveRendezvous(pairing);
-    const ecdh = await P.generateEcdh();
-    const pc = this.createPeerConnection();
-    this.attachChannel(pc.createDataChannel('clipit', { ordered: true }));
-    await pc.setLocalDescription(await pc.createOffer());
-    await waitIceGathering(pc);
-    const sid = crypto.randomUUID();
-    const offer = await P.seal(rz.offerKey, { t: 'offer', sid, sdp: pc.localDescription.sdp, pub: P.b64url(ecdh.pub) }, rz.aad);
+    await this.senderAttempt(pairing);
+  }
 
+  async senderAttempt(pairing) {
+    const token = this.token;
+    const attempt = { pairing, answered: false };
+    this.current = attempt;
+    this.attemptTimeout(token);
     try {
-      this.relay = await new Relay(this.options.brokers).connect();
-    } catch {
-      this.fail('relay-unreachable');
-      return;
-    }
-    if (this.state !== 'connecting') return;
-    let answered = false;
-    this.relay.subscribe(rz.answerTopic, async payload => {
-      const msg = await P.unseal(rz.answerKey, payload, rz.aad);
-      if (answered || !msg || msg.t !== 'answer' || msg.sid !== sid || typeof msg.sdp !== 'string') return;
-      answered = true;
-      try {
-        this.keys = await P.deriveSession({
-          privateKey: ecdh.privateKey, offerPub: ecdh.pub, answerPub: P.fromB64url(msg.pub),
-          secret: pairing.secret, id: pairing.id, role: 'sender',
-        });
-        await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
-      } catch (e) {
-        this.fail('handshake', e);
+      const rz = await P.deriveRendezvous(pairing);
+      attempt.rz = rz;
+      const ecdh = await P.generateEcdh();
+      const pc = this.createPeerConnection();
+      this.attachChannel(pc.createDataChannel('clipit', { ordered: true }));
+      await pc.setLocalDescription(await pc.createOffer());
+      await waitIceGathering(pc);
+      const sid = crypto.randomUUID();
+      const offer = await P.seal(rz.offerKey, { t: 'offer', sid, sdp: pc.localDescription.sdp, pub: P.b64url(ecdh.pub) }, rz.aad);
+      if (!this.relay) {
+        try {
+          const relay = await new Relay(this.options.brokers).connect();
+          if (this.state === 'closed') { relay.close(); return; }
+          this.relay = relay;
+        } catch {
+          if (this.token === token) this.attemptFailed('relay-unreachable');
+          return;
+        }
       }
-    });
-    // MQTT delivery is best-effort; repeat until the receiver answers.
-    const send = () => {
-      if (answered || this.state !== 'connecting') return;
-      this.relay.publish(rz.offerTopic, offer);
-      this.later(send, OFFER_RETRY_MS);
-    };
-    this.later(send, 300); // let the subscription settle first
+      if (this.token !== token || this.state !== 'connecting') return;
+      this.relay.subscribe(rz.answerTopic, async payload => {
+        const msg = await P.unseal(rz.answerKey, payload, rz.aad);
+        if (this.token !== token || !msg || msg.sid !== sid) return;
+        if (msg.t === 'retry') {
+          // The receiver's side of this attempt failed; it has used this code.
+          attempt.answered = true;
+          this.attemptFailed('peer');
+          return;
+        }
+        if (attempt.answered || msg.t !== 'answer' || typeof msg.sdp !== 'string' || typeof msg.pub !== 'string') return;
+        attempt.answered = true;
+        try {
+          this.keys = await P.deriveSession({
+            privateKey: ecdh.privateKey, offerPub: ecdh.pub, answerPub: P.fromB64url(msg.pub),
+            secret: pairing.secret, id: pairing.id, role: 'sender',
+          });
+          await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+        } catch (e) {
+          if (this.token === token) this.attemptFailed('handshake', e);
+        }
+      });
+      // MQTT delivery is best-effort; repeat until the receiver answers.
+      const send = () => {
+        if (attempt.answered || this.token !== token || this.state !== 'connecting') return;
+        this.relay.publish(rz.offerTopic, offer);
+        this.later(send, OFFER_RETRY_MS);
+      };
+      this.later(send, 300); // let the subscription settle first
+    } catch (e) {
+      if (this.token === token) this.attemptFailed('handshake', e);
+    }
+  }
+
+  senderRetry() {
+    const failed = this.current;
+    this.endAttempt();
+    if (failed?.rz) this.relay?.unsubscribe(failed.rz.answerTopic);
+    this.later(async () => {
+      if (this.state !== 'connecting' || !failed) return;
+      // Once the receiver has answered, that code is used up and both sides
+      // move to the next one. Without an answer it is still unused.
+      const pairing = failed.answered ? await P.nextPairing(failed.pairing) : failed.pairing;
+      if (this.state === 'connecting') this.senderAttempt(pairing);
+    }, retryDelay(this.attempt - 1));
   }
 
   // ---------- encrypted data channel ----------
@@ -180,7 +326,7 @@ export class ClipSession extends EventTarget {
     dc.binaryType = 'arraybuffer';
     dc.bufferedAmountLowThreshold = LOW_WATER;
     const onOpen = () => {
-      if (this.codec) return;
+      if (dc !== this.dc || this.codec) return;
       if (!this.keys) { this.fail('handshake', 'no keys'); return; }
       this.codec = new P.SecureCodec(this.keys.sendKey, this.keys.recvKey);
       this.sendJson({ t: 'hello', name: this.options.deviceName });
@@ -189,9 +335,18 @@ export class ClipSession extends EventTarget {
     // A channel announced by the other side can already be open when it arrives.
     if (dc.readyState === 'open') queueMicrotask(onOpen);
     dc.addEventListener('message', e => {
-      this.rx = this.rx.then(() => this.onFrame(e.data)).catch(err => this.fail('protocol', err));
+      if (dc !== this.dc) return;
+      this.rx = this.rx.then(() => this.onFrame(e.data)).catch(err => {
+        if (dc !== this.dc) return;
+        if (this.state === 'ready') this.fail('protocol', err);
+        else this.attemptFailed('handshake', err); // wrong keys: start over
+      });
     });
-    dc.addEventListener('close', () => { if (this.state !== 'closed') this.close(false); });
+    dc.addEventListener('close', () => {
+      if (dc !== this.dc) return;
+      if (this.state === 'ready') this.close(false);
+      else this.attemptFailed('p2p-failed');
+    });
   }
 
   async onFrame(data) {
@@ -201,6 +356,8 @@ export class ClipSession extends EventTarget {
     const m = frame.value;
     switch (m.t) {
       case 'hello':
+        if (this.state === 'ready') break;
+        clearInterval(this.rotation);
         this.peerName = String(m.name || '').slice(0, 60);
         this.relay?.close();
         this.relay = null;
@@ -403,6 +560,7 @@ export class ClipSession extends EventTarget {
     if (notifyPeer && this.state === 'ready') this.sendJson({ t: 'bye' }).catch(() => {});
     const wasReady = this.state === 'ready';
     this.state = 'closed';
+    this.token += 1;
     clearInterval(this.rotation);
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();

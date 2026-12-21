@@ -54,11 +54,26 @@ header, or from the lock or setup screen (it works without unlocking).
 2. **Send mode** (*Scan QR code*): the other device scans it with ClipIt's
    camera, a photo of it, or a pasted link. A phone's own camera app works too:
    the code is a link that opens the app straight into ClipIt.
+   If a connection attempt fails (network, timeout), both devices try again on
+   their own, each time with a new one-time code that both derive from the
+   previous one, so nobody has to scan again. This continues until they connect
+   or you press Cancel.
 3. Both screens show the same **6-digit safety code**. After that, both sides can
    send in both directions: text (optionally hidden on the other screen),
    items from the vault (the other side can *Save to vault*), and files
    (the receiver accepts or declines each one; very large files are written
    straight to disk where the browser allows it).
+
+Protections against prying eyes and a borrowed unlocked device:
+
+- Text is sent **hidden** by default (untick to send plain text). A hidden text
+  is revealed for 5 seconds at a time, then hides again.
+- Passwords and 2FA accounts sent from the vault are **never displayed** on the
+  other device: they can only be saved into its vault.
+- Sending a vault item asks for the **master password** (or passkey) first.
+- Exchanged texts, items and received files kept in memory **disappear after
+  2 minutes** on both screens (ClipIt settings: 1, 2, 5, 15 min or at
+  disconnect). What you saved to the vault or to disk is kept.
 
 How it is secured:
 
@@ -81,6 +96,17 @@ data channel: DTLS (WebRTC) + AES-GCM with counters (replay/reorder rejected)
   There is **no TURN relay by default**, so two devices behind strict NATs
   (some mobile carriers, corporate networks) may fail to connect. Being on the
   same Wi-Fi always works. You can add your own TURN server in ClipIt settings.
+
+## Master password from a QR code
+
+The master password can be read from a QR code whose text is the password:
+on the setup screen (*Read password from a QR code* fills both fields), on the
+lock screen (QR button next to the field) and in every password prompt. Use
+the camera or an image. The password is used directly and never displayed.
+
+Treat that QR code exactly like the password itself: anyone who photographs it
+can open your vault. Keep it printed in a safe place, never as a photo in a
+synced gallery.
 
 ## Security model
 

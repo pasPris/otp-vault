@@ -2,7 +2,7 @@
 // (so updates show up on the next visit) and fall back to the cache offline.
 // Bump VERSION when files change.
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CACHE = `otp-vault-${VERSION}`;
 const ASSETS = [
   './',

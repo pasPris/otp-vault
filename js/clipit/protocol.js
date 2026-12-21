@@ -90,6 +90,23 @@ async function hkdfBits(ikm, salt, info, bits) {
 const aesKey = (raw, usages = ['encrypt', 'decrypt']) => crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, usages);
 
 /** Topics and keys for the relay handshake, derived from the QR code. */
+/**
+ * The one-time code for the next connection attempt, derived from the previous
+ * one. Both devices compute it on their own after a failed attempt, so a new
+ * code is used every time without scanning again. Each code is accepted once.
+ */
+export async function nextPairing({ id, secret }) {
+  const bits = await hkdfBits(secret, te.encode(`clipit/v${VERSION}/${id}`), 'clipit retry', 8 * (16 + SECRET_BYTES));
+  const u = bits.slice(0, 16);
+  u[6] = (u[6] & 0x0f) | 0x40; // UUID version 4 layout
+  u[8] = (u[8] & 0x3f) | 0x80;
+  const hex = [...u].map(b => b.toString(16).padStart(2, '0')).join('');
+  return {
+    id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
+    secret: bits.slice(16),
+  };
+}
+
 export async function deriveRendezvous({ id, secret }) {
   const salt = te.encode(`clipit/v${VERSION}/${id}`);
   const material = await hkdfBits(secret, salt, 'clipit rendezvous', 8 * 96);

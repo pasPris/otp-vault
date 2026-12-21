@@ -182,12 +182,13 @@ test('PRF-derived wrapping key works', async () => {
 });
 
 test('every translation key used exists in English and French', async () => {
-  const src = ['js/app.js', 'js/clipit/ui.js'].map(f => readFileSync(join(root, f), 'utf8')).join('\n')
+  const src = ['js/app.js', 'js/dom.js', 'js/clipit/ui.js'].map(f => readFileSync(join(root, f), 'utf8')).join('\n')
     + readFileSync(join(root, 'index.html'), 'utf8');
   const used = new Set();
   for (const m of src.matchAll(/\bt\('([\w.-]+)'/g)) used.add(m[1]);
   for (const m of src.matchAll(/data-i18n(?:-placeholder|-title)?="([\w.-]+)"/g)) used.add(m[1]);
-  for (const code of ['relay-unreachable', 'p2p-failed', 'timeout', 'handshake', 'protocol', 'bad-link', 'version', 'generic']) used.add(`clip.err.${code}`);
+  for (const code of ['relay-unreachable', 'p2p-failed', 'timeout', 'handshake', 'protocol', 'bad-link', 'version', 'generic', 'lost']) used.add(`clip.err.${code}`);
+  for (const code of ['relay-unreachable', 'p2p-failed', 'timeout', 'handshake', 'peer']) used.add(`clip.why.${code}`);
   for (const code of ['aegis-encrypted', '2fas-encrypted', 'unknown-format', 'csv-no-password', 'bad-migration', 'bad-algorithm', 'bad-secret']) used.add(`import.${code}`);
   const i18n = readFileSync(join(root, 'js/i18n.js'), 'utf8');
   const block = name => i18n.slice(i18n.indexOf(`const ${name} = {`), i18n.indexOf('};', i18n.indexOf(`const ${name} = {`)));

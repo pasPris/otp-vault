@@ -1,6 +1,7 @@
 // Shared DOM helpers: element builder, dialogs, toasts, prompts.
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { scanImage, startCameraScan, cameraAvailable } from './qr.js';
 
 export const MIN_PASSWORD = 8;
 
@@ -109,12 +110,99 @@ export function passwordInput(attrs = {}) {
 }
 
 /** Asks for a password; with confirm, asks twice. Resolves to the string or undefined. */
-export function askPassword(title, { confirm = false, hint = '', okLabel = t('common.continue'), check } = {}) {
+/** Reads one QR code with the camera or from an image. Resolves with its text, or undefined if cancelled. */
+export function scanQrDialog(title, hint = '') {
+  const video = h('video', { class: 'scan-video', playsinline: true, muted: true });
+  const box = h('div', { class: 'scan-box' }, video);
+  const err = h('p', { class: 'error', role: 'alert' });
+  let stop = null;
+  let closed = false;
+  let d;
+  const fileInput = h('input', {
+    type: 'file', accept: 'image/*', class: 'offscreen',
+    onchange: async e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const text = await scanImage(f);
+        if (text) d.close(text); else err.textContent = t('scan.noCode');
+      } catch {
+        err.textContent = t('scan.imageError');
+      }
+    },
+  });
+  const camera = cameraAvailable();
+  d = openDialog(title, [
+    hint ? h('p', { class: 'muted small' }, hint) : null,
+    camera ? box : null,
+    err,
+    h('div', { class: 'actions' },
+      h('button', { type: 'button', class: 'btn', onclick: () => fileInput.click() }, icon('image'), ' ', t('scan.image')),
+      fileInput),
+  ], { onClose: () => { closed = true; stop?.(); } });
+  if (camera) {
+    startCameraScan(video, text => { stop = null; d.close(text); })
+      .then(s => { if (closed) s(); else stop = s; })
+      .catch(e => {
+        box.hidden = true;
+        if (!closed) err.textContent = e?.name === 'NotAllowedError' ? t('scan.cameraDenied') : t('scan.cameraError');
+      });
+  }
+  return d.result;
+}
+
+/**
+ * Reads a password from a QR code (the code's text is the password).
+ * Resolves with the password, or null if cancelled or not a password code.
+ */
+export async function scanPasswordQr() {
+  const text = await scanQrDialog(t('pwqr.title'), t('pwqr.hint'));
+  if (typeof text !== 'string' || !text) return null;
+  if (/^otpauth(-migration)?:\/\//i.test(text) || text.includes('#clipit=')) {
+    toast(t('pwqr.notPassword'), { error: true });
+    return null;
+  }
+  return text.replace(/\r?\n$/, '');
+}
+
+/** A button that scans a password QR code and passes the password on. */
+export function passwordQrButton(onPassword) {
+  return iconButton('qr', t('pwqr.scan'), async () => {
+    const pw = await scanPasswordQr();
+    if (pw) onPassword(pw);
+  });
+}
+
+/**
+ * Asks for a password. Without `confirm`, the password can also be read from a
+ * QR code. `alt` adds another way to answer ({label, run}); when run() resolves
+ * true the prompt resolves with true instead of a password.
+ */
+export function askPassword(title, { confirm = false, hint = '', okLabel = t('common.continue'), check, alt } = {}) {
   const p1 = passwordInput({ required: true, autocomplete: confirm ? 'new-password' : 'current-password' });
   const p2 = confirm ? passwordInput({ required: true, autocomplete: 'new-password' }) : null;
   const err = h('p', { class: 'error', role: 'alert' });
   const ok = h('button', { type: 'submit', class: 'btn primary' }, okLabel);
   let d;
+  if (!confirm) {
+    p1.wrap.append(passwordQrButton(pw => {
+      p1.input.value = pw;
+      form.requestSubmit();
+    }));
+  }
+  const altButton = alt ? h('button', {
+    type: 'button',
+    class: 'btn wide',
+    onclick: async () => {
+      err.textContent = '';
+      try {
+        if (await alt.run()) d.close(true);
+      } catch (e) {
+        err.textContent = alt.errorText ? alt.errorText(e) : String(e?.message || e);
+      }
+    },
+  }, alt.label) : null;
   const form = h('form', {
     onsubmit: async e => {
       e.preventDefault();
@@ -134,6 +222,7 @@ export function askPassword(title, { confirm = false, hint = '', okLabel = t('co
   field(t('common.password'), p1.wrap),
   p2 ? field(t('setup.confirm'), p2.wrap) : null,
   err,
+  altButton,
   h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, t('common.cancel')), ok));
   d = openDialog(title, form);
   p1.input.focus();
