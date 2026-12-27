@@ -2,8 +2,8 @@
 
 An offline authenticator (TOTP/HOTP 2FA codes) and password vault in one
 installable web app. Everything is encrypted on your device; nothing is ever
-sent anywhere. No build step, no CDN, no third-party code except the bundled
-QR decoder ([jsQR](https://github.com/cozmo/jsQR), Apache-2.0).
+sent anywhere unless you send it. No build step, no CDN; the few third-party
+libraries are bundled in `vendor/`.
 
 ## Run it locally
 
@@ -97,6 +97,46 @@ data channel: DTLS (WebRTC) + AES-GCM with counters (replay/reorder rejected)
   (some mobile carriers, corporate networks) may fail to connect. Being on the
   same Wi-Fi always works. You can add your own TURN server in ClipIt settings.
 
+## Keys: encrypt and sign
+
+The **Keys** tab creates public/private key pairs, keeps other people's public
+keys as contacts, and uses them to encrypt and sign text or files (up to
+200 MB). You choose the type of each key:
+
+| Type | Encryption | Signature | Public key QR |
+| --- | --- | --- | --- |
+| **Hybrid** (default) | X25519 + ML-KEM-768 (X-Wing) | Ed25519 | 4 parts |
+| **Classical** | X25519 | Ed25519 | 1 code |
+| **Post-quantum** | ML-KEM-768 | ML-DSA-65 | 8 parts |
+
+- **Private keys** live in the vault, encrypted like everything else, and are
+  part of its backups. They are never displayed. Exporting one asks for the
+  master password and gives a password-protected file (restore it with
+  *Settings → Import*).
+- **Public keys** can be shared by ClipIt, QR code, copy or file. Larger keys are
+  shown as several QR codes in turn; the other device collects them all
+  (*Keys → Add contact*), in any order.
+- **Compare the fingerprint** with the other person, in person or on a call, then
+  tick the box on the contact. Until then, messages are marked as not verified.
+- Every encrypted message is also signed. If any recipient (yourself included)
+  has a classical key, the app says the message is not quantum-resistant.
+
+How a message is built: a random AES-256-GCM key encrypts the signed content;
+that key is wrapped for each recipient through their key type. The message
+shows the number of recipients and their key types, not who they are. The
+signer's name is inside the encryption.
+
+Limits to know about:
+
+- The post-quantum code is
+  [noble-post-quantum](https://github.com/paulmillr/noble-post-quantum). It has
+  had **no independent security audit**, and JavaScript cannot guarantee
+  constant-time execution. Classical keys use the browser's own crypto only.
+- Hybrid keys protect the *secrecy* of messages against quantum computers; their
+  signatures are classical.
+- No forward secrecy: whoever gets a private key can read old messages sent to it.
+- The format is this app's own; it does not work with PGP, age or SSH.
+
 ## Master password from a QR code
 
 The master password can be read from a QR code whose text is the password:
@@ -144,15 +184,17 @@ data key ──AES-256-GCM──► the whole vault (2FA secrets, passwords, set
 | `js/app.js` | UI: screens, codes, passwords, settings |
 | `js/dom.js` | Shared DOM helpers and dialogs |
 | `js/clipit/` | ClipIt: `protocol.js` (keys, sealing, framing), `relay.js` (MQTT over WebSocket), `session.js` (WebRTC, transfers), `ui.js`, `settings.js` |
+| `js/keys.js` | Key pairs, public key and message formats, signatures |
+| `js/keys-ui.js` | The Keys tab |
 | `js/vault.js` | Create/unlock/lock/save, passkeys, backups |
 | `js/crypto.js` | WebCrypto key derivation, wrapping, encryption |
 | `js/store.js` | IndexedDB key/value storage |
 | `js/otp.js` | HOTP/TOTP, `otpauth://` and Google Authenticator export parsing |
 | `js/importers.js` | Aegis, 2FAS, CSV import and CSV export |
 | `js/model.js` | Password entries and the password generator |
-| `js/qr.js` | QR scanning from camera or image |
-| `vendor/` | jsQR (decoding) and qrcode-generator (drawing ClipIt codes), both MIT |
+| `js/qr.js` | QR scanning from camera or image, and drawing |
+| `vendor/` | [jsQR](https://github.com/cozmo/jsQR) (decoding, Apache-2.0), qrcode-generator (drawing, MIT), `noble-pq.js` (post-quantum, MIT; an esbuild bundle of `@noble/post-quantum` 0.8.1 exporting `ml_kem768`, `ml_dsa65`, `ml_kem768_x25519`) |
 | `js/i18n.js` | English and French text |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and installability (bump `VERSION` in `sw.js` when you change files) |
 | `scripts/` | Local server and icon generator |
-| `tests/` | RFC 4226/6238 test vectors, import formats, crypto, ClipIt protocol |
+| `tests/` | RFC 4226/6238 test vectors, import formats, crypto, ClipIt protocol, keys and messages (cross-checked with OpenSSL) |

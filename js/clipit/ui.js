@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 import { ClipSession } from './session.js';
 import { parseLink, ClipError } from './protocol.js';
 import { loadSettings, saveSettings, guessDeviceName, DEFAULTS } from './settings.js';
-import { startCameraScan, scanImage, cameraAvailable } from '../qr.js';
+import { startCameraScan, scanImage, cameraAvailable, loadQrLib, drawQr } from '../qr.js';
 
 const BIG_FILE = 100 * 1024 * 1024;
 
@@ -18,6 +18,7 @@ let stopScan = null;
 let countdown = null;
 let wakeLock = null;
 let objectUrls = [];
+let queued = null; // an item to send as soon as a device is connected
 let expiries = new Set();
 let expiryTimer = null;
 const REVEAL_MS = 5000;
@@ -34,8 +35,9 @@ export function initClipIt(context) {
 
 export const isOpen = () => !$('#screen-clipit').hidden;
 
-export function open({ link } = {}) {
+export function open({ link, item = null } = {}) {
   settings = loadSettings();
+  queued = item;
   ctx.showScreen('clipit');
   if (link) startSender(link);
   else renderHome();
@@ -46,6 +48,7 @@ async function exit() {
     if (!(await confirmDialog(t('clip.leaveConfirm'), { okLabel: t('clip.disconnect') }))) return;
   }
   reset();
+  queued = null;
   ctx.onExit();
 }
 
@@ -132,6 +135,7 @@ function renderHome() {
   reset();
   show(h('div', { class: 'clip-home' },
     h('p', { class: 'muted' }, t('clip.intro')),
+    queued ? h('p', { class: 'clip-retry' }, t('clip.queued', { name: itemLabel(queued).title })) : null,
     h('div', { class: 'choice-grid clip-modes' },
       h('button', { type: 'button', class: 'choice', onclick: startReceiver },
         icon('qr'), h('span', {}, t('clip.receive')), h('small', { class: 'muted' }, t('clip.receiveHint'))),
@@ -141,40 +145,6 @@ function renderHome() {
 }
 
 // ---------- receiver ----------
-
-let qrLibPromise = null;
-function loadQrLib() {
-  if (window.qrcode) return Promise.resolve(window.qrcode);
-  if (!qrLibPromise) {
-    qrLibPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'vendor/qrcode.js';
-      s.onload = () => resolve(window.qrcode);
-      s.onerror = () => { qrLibPromise = null; reject(new Error('qr lib')); };
-      document.head.append(s);
-    });
-  }
-  return qrLibPromise;
-}
-
-function drawQr(canvas, text) {
-  const qr = window.qrcode(0, 'M');
-  qr.addData(text);
-  qr.make();
-  const n = qr.getModuleCount();
-  const quiet = 4;
-  const scale = Math.max(4, Math.floor(600 / (n + 2 * quiet)));
-  const size = (n + 2 * quiet) * scale;
-  canvas.width = size;
-  canvas.height = size;
-  const g = canvas.getContext('2d');
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, size, size);
-  g.fillStyle = '#000';
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
-  }
-}
 
 async function startReceiver() {
   const s = newSession();
@@ -392,8 +362,9 @@ function renderConnected({ safetyCode, peerName }) {
 
   const sendVaultBtn = h('button', { type: 'button', class: 'btn', id: 'clip-send-vault', hidden: !ctx.vault.isUnlocked(), onclick: () => vaultPicker(async item => {
     // Someone holding this unlocked device must not be able to send its secrets away.
-    if (!(await ctx.confirmIdentity(t('clip.confirmSend', { name: itemLabel(item).title, peer })))) return;
-    if (session !== s) return;
+    if (item.kind !== 'pubkey' && !(await ctx.confirmIdentity(t('clip.confirmSend', { name: itemLabel(item).title, peer })))) return;
+    if (item.kind === 'pubkey') item = await ctx.vault.publicKeyItem(item.data.id);
+    if (session !== s || !item) return;
     s.sendItem(item).then(() => add(itemCard(item, true, peer))).catch(() => toast(t('clip.err.generic'), { error: true }));
   }) }, icon('key'), ' ', t('clip.fromVault'));
 
@@ -438,6 +409,11 @@ function renderConnected({ safetyCode, peerName }) {
     transfers.get(`${f.direction}${f.fid}`)?.update();
   });
   toast(t('clip.connectedToast', { name: peer }));
+  if (queued) {
+    const item = queued;
+    queued = null;
+    s.sendItem(item).then(() => add(itemCard(item, true, peer))).catch(() => toast(t('clip.err.generic'), { error: true }));
+  }
 }
 
 // ---------- expiry of exchanged content ----------
@@ -510,6 +486,7 @@ function textBubble({ text, secret }, outgoing, peer) {
 
 function itemLabel(item) {
   const d = item?.data || {};
+  if (item?.kind === 'pubkey') return { kind: t('keys.publicKey'), title: String(d.name || '?').slice(0, 60), sub: '' };
   if (item?.kind === 'account') return { kind: t('clip.kindAccount'), title: d.issuer || d.name || '?', sub: d.issuer ? d.name : '' };
   return { kind: t('clip.kindEntry'), title: d.title || d.url || '?', sub: d.username || '' };
 }
@@ -534,7 +511,7 @@ function itemCard(item, outgoing, peer) {
         }
         saveBtn.disabled = false;
       },
-    }, t('clip.saveToVault'));
+    }, item?.kind === 'pubkey' ? t('keys.addContact') : t('clip.saveToVault'));
   }
   // The secret itself is never displayed: it can only be saved into the vault.
   const head = h('div', { class: 'clip-msg-head' }, who(outgoing, peer), h('span', { class: 'clip-tag' }, kind));
@@ -635,8 +612,9 @@ function fileCard(f, outgoing, peer) {
 function vaultPicker(onPick) {
   const search = h('input', { type: 'search', placeholder: t('common.search'), autocomplete: 'off' });
   const list = h('div', { class: 'list clip-picker' });
-  const { entries, accounts } = ctx.vault.items();
+  const { entries, accounts, publicKeys } = ctx.vault.items();
   const all = [
+    ...publicKeys.map(item => ({ item })),
     ...entries.map(e => ({ item: { kind: 'entry', data: { title: e.title, username: e.username, password: e.password, url: e.url, notes: e.notes } } })),
     ...accounts.map(a => ({ item: { kind: 'account', data: { type: a.type, issuer: a.issuer, name: a.name, secret: a.secret, algorithm: a.algorithm, digits: a.digits, period: a.period, counter: a.counter } } })),
   ];
@@ -647,7 +625,7 @@ function vaultPicker(onPick) {
       .map(x => ({ ...x, label: itemLabel(x.item) }))
       .filter(x => !q || `${x.label.title} ${x.label.sub}`.toLowerCase().includes(q))
       .map(x => h('button', { type: 'button', class: 'card clip-pick', onclick: () => { d.close(); onPick(x.item); } },
-        icon(x.item.kind === 'account' ? 'qr' : 'key'),
+        icon({ account: 'qr', pubkey: 'shield' }[x.item.kind] || 'key'),
         h('span', { class: 'pw-text' }, h('span', { class: 'pw-title' }, x.label.title), h('span', { class: 'pw-sub' }, `${x.label.kind}${x.label.sub ? ` · ${x.label.sub}` : ''}`)))));
     if (!list.children.length) list.append(h('p', { class: 'muted' }, all.length ? t('common.noMatch') : t('clip.vaultEmpty')));
   };

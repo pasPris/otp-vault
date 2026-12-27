@@ -16,7 +16,7 @@ let writeQueue = Promise.resolve();
 export const DEFAULT_SETTINGS = Object.freeze({ autoLockMinutes: 5, clipboardSeconds: 30 });
 
 function emptyDoc() {
-  return { version: 1, accounts: [], entries: [], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 1, accounts: [], entries: [], identities: [], contacts: [], settings: { ...DEFAULT_SETTINGS } };
 }
 
 function normalize(d) {
@@ -24,6 +24,8 @@ function normalize(d) {
     version: 1,
     accounts: Array.isArray(d?.accounts) ? d.accounts : [],
     entries: Array.isArray(d?.entries) ? d.entries : [],
+    identities: Array.isArray(d?.identities) ? d.identities : [], // own key pairs, see keys.js
+    contacts: Array.isArray(d?.contacts) ? d.contacts : [], // other people's public keys
     settings: { ...DEFAULT_SETTINGS, ...(d?.settings || {}) },
   };
 }
@@ -208,10 +210,11 @@ export async function verifyPasskey() {
 
 // ---------- Encrypted backup files ----------
 
-export async function exportBackup(password) {
+/** An encrypted file of the whole vault, or of the given part of it. */
+export async function exportBackup(password, content = data()) {
   const kdf = newKdf();
   const key = await passwordKey(password, kdf);
-  const box = await c.encryptJson(key, data(), c.AAD.backup);
+  const box = await c.encryptJson(key, content, c.AAD.backup);
   return { format: 'otp-vault-backup', version: 1, createdAt: new Date().toISOString(), kdf, ...box };
 }
 

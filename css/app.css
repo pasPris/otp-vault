@@ -349,3 +349,31 @@ main { max-width: 960px; margin: 0 auto; padding: 1rem; padding-bottom: calc(2re
 .clip-pick > .icon { color: var(--accent); flex: none; }
 .clip-retry { margin: 0; max-width: 32rem; padding: .5rem .75rem; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: .9rem; }
 .clip-expiry { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Keys */
+@media (max-width: 480px) { .tabs button { padding: .4rem .45rem; font-size: .84rem; } }
+.key-actions { flex-wrap: wrap; }
+.key-group + .key-group { margin-top: 1.75rem; }
+.key-group-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
+.key-group-head h2 { margin: 0; }
+.key-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; flex: none; background: var(--surface-2); color: var(--accent); }
+.key-ok { display: grid; color: var(--ok); padding: 0 .25rem; }
+.key-types { border: 0; padding: 0; margin: .5rem 0; display: grid; gap: .5rem; }
+.key-type, .key-to { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.key-to { align-items: center; padding: .45rem .75rem; }
+.key-to .muted { margin-left: auto; text-align: right; }
+.key-type:has(input:checked) { border-color: var(--accent-2); background: var(--surface-2); }
+.key-type input { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; margin: .15rem 0 0; accent-color: var(--accent); }
+.key-type .clip-tag { margin-left: .4rem; font-size: .78rem; background: var(--accent); color: var(--accent-text); }
+.key-type-hint { display: block; }
+.key-qr { padding: 0; gap: .4rem; }
+.key-fp { word-spacing: .15em; }
+.key-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow-y: auto; margin-bottom: .6rem; }
+.key-signer { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .75rem; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); overflow-wrap: anywhere; }
+.key-signer .icon { flex: none; }
+.key-signer.ok { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); color: var(--text); }
+.key-signer.ok .icon { color: var(--ok); }
+.key-signer.bad { background: var(--danger); color: #fff; }
+.btn:has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.key-qr .qr-frame { max-width: 100%; box-sizing: border-box; }
+.key-qr canvas { max-width: 100%; height: auto; }

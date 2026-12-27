@@ -62,6 +62,7 @@
       <nav class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="codes" data-i18n="tabs.codes">Codes</button>
         <button type="button" role="tab" data-tab="passwords" data-i18n="tabs.passwords">Passwords</button>
+        <button type="button" role="tab" data-tab="keys" data-i18n="tabs.keys">Keys</button>
         <button type="button" role="tab" data-tab="settings" data-i18n="tabs.settings">Settings</button>
       </nav>
       <button type="button" class="icon-btn" data-open-clipit data-i18n-title="clip.title">
@@ -87,6 +88,15 @@
           <button id="passwords-add" type="button" class="btn primary" data-i18n="pw.add">Add</button>
         </div>
         <div id="passwords-list" class="list"></div>
+      </section>
+
+      <section id="view-keys" class="view" hidden>
+        <div class="toolbar key-actions">
+          <button id="keys-encrypt" type="button" class="btn primary" data-i18n="keys.encrypt">Encrypt</button>
+          <button id="keys-sign" type="button" class="btn" data-i18n="keys.sign">Sign</button>
+          <button id="keys-open" type="button" class="btn" data-i18n="keys.openAction">Decrypt or verify</button>
+        </div>
+        <div id="keys-content"></div>
       </section>
 
       <section id="view-settings" class="view" hidden>

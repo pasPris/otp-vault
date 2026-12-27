@@ -159,7 +159,7 @@ export function scanQrDialog(title, hint = '') {
 export async function scanPasswordQr() {
   const text = await scanQrDialog(t('pwqr.title'), t('pwqr.hint'));
   if (typeof text !== 'string' || !text) return null;
-  if (/^otpauth(-migration)?:\/\//i.test(text) || text.includes('#clipit=')) {
+  if (/^otpauth(-migration)?:\/\//i.test(text) || text.includes('#clipit=') || text.startsWith('OVK:')) {
     toast(t('pwqr.notPassword'), { error: true });
     return null;
   }

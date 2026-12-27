@@ -64,9 +64,12 @@ export async function scanImage(blob) {
   }
 }
 
-/** Starts scanning; calls onResult(text) once. Returns a stop() function. */
-export async function startCameraScan(video, onResult) {
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+/**
+ * Starts scanning; calls onResult(text) once. Returns a stop() function.
+ * accept(text) may return false to keep scanning (a key in several codes).
+ */
+export async function startCameraScan(video, onResult, accept = () => true) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
   let stopped = false;
   let timer = null;
   const stop = () => {
@@ -108,7 +111,7 @@ export async function startCameraScan(video, onResult) {
       } catch { /* keep scanning */ }
     }
     if (stopped) return;
-    if (text) {
+    if (text && accept(text)) {
       stop();
       onResult(text);
       return;
@@ -117,4 +120,42 @@ export async function startCameraScan(video, onResult) {
   };
   tick();
   return stop;
+}
+
+// ---------- drawing ----------
+
+let qrLibPromise = null;
+export function loadQrLib() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  if (!qrLibPromise) {
+    qrLibPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/qrcode.js';
+      s.onload = () => resolve(window.qrcode);
+      s.onerror = () => { qrLibPromise = null; reject(new Error('qr lib')); };
+      document.head.append(s);
+    });
+  }
+  return qrLibPromise;
+}
+
+/** Draws a QR code (after loadQrLib) and returns its version. version 0 = smallest that fits. */
+export function drawQr(canvas, text, { mode = 'Byte', level = 'M', version = 0 } = {}) {
+  const qr = window.qrcode(version, level);
+  qr.addData(text, mode);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  const scale = Math.max(4, Math.floor(600 / (n + 2 * quiet)));
+  const size = (n + 2 * quiet) * scale;
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+  }
+  return (n - 17) / 4;
 }

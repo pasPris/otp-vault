@@ -6,9 +6,11 @@ import { scanImage, startCameraScan, cameraAvailable } from './qr.js';
 import { t, LANGUAGES, getLanguage, setLanguage, applyTranslations } from './i18n.js';
 import { icon } from './icons.js';
 import * as clipit from './clipit/ui.js';
+import * as keysUi from './keys-ui.js';
+import { parsePublicKeyText } from './keys.js';
 import { $, h, iconButton, field, busy, toast, openDialog, closeAllDialogs, confirmDialog, messageDialog, passwordInput, askPassword, passwordQrButton, scanPasswordQr, download, MIN_PASSWORD } from './dom.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -69,7 +71,7 @@ function lockApp() {
   vault.lock();
   otp.clearKeyCache();
   codeCards.clear();
-  for (const id of ['#codes-list', '#passwords-list', '#settings-content']) $(id).replaceChildren();
+  for (const id of ['#codes-list', '#passwords-list', '#keys-content', '#settings-content']) $(id).replaceChildren();
   $('#codes-search').value = '';
   $('#passwords-search').value = '';
   stopTicker();
@@ -117,6 +119,12 @@ async function confirmIdentity(reason) {
   return !!answer;
 }
 
+keysUi.initKeys({
+  copy,
+  confirmIdentity,
+  sendWithClipIt: item => clipit.open({ item }),
+});
+
 clipit.initClipIt({
   showScreen,
   onExit: leaveClipIt,
@@ -124,7 +132,11 @@ clipit.initClipIt({
   copy,
   vault: {
     isUnlocked: () => vault.isUnlocked(),
-    items: () => (vault.isUnlocked() ? { entries: vault.data().entries, accounts: vault.data().accounts } : { entries: [], accounts: [] }),
+    items: () => (vault.isUnlocked() ? { entries: vault.data().entries, accounts: vault.data().accounts, publicKeys: vault.data().identities.map(k => ({ kind: 'pubkey', data: { name: k.name, id: k.id } })) } : { entries: [], accounts: [], publicKeys: [] }),
+    publicKeyItem: async id => {
+      const key = vault.isUnlocked() && vault.data().identities.find(k => k.id === id);
+      return key ? keysUi.publicKeyItem(key) : null;
+    },
   },
   async saveItem(item) {
     if (!(await unlockForClipIt())) return false;
@@ -136,6 +148,10 @@ clipit.initClipIt({
       const added = addEntries([makeEntry({ title: d.title, username: d.username, password: d.password, url: d.url, notes: d.notes })]);
       await vault.save();
       toast(added ? t('toast.saved') : t('import.duplicates', { n: 1 }));
+    } else if (item?.kind === 'pubkey') {
+      const pub = await parsePublicKeyText(d.key);
+      if (!pub) throw new Error('no key');
+      return keysUi.addContact(pub);
     } else {
       throw new Error('unknown item');
     }
@@ -265,7 +281,7 @@ for (const b of document.querySelectorAll('[data-tab]')) {
 function selectTab(name) {
   currentTab = name;
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-  for (const v of ['codes', 'passwords', 'settings']) $(`#view-${v}`).hidden = v !== name;
+  for (const v of ['codes', 'passwords', 'keys', 'settings']) $(`#view-${v}`).hidden = v !== name;
   renderCurrent();
 }
 
@@ -273,6 +289,7 @@ function renderCurrent() {
   if (!vault.isUnlocked()) return;
   if (currentTab === 'codes') renderCodes();
   else if (currentTab === 'passwords') renderPasswords();
+  else if (currentTab === 'keys') keysUi.renderKeys();
   else renderSettings();
 }
 
@@ -778,7 +795,7 @@ async function renderSettings() {
       row(t('settings.wipe'), t('settings.wipeHint'),
         h('button', { type: 'button', class: 'btn danger', onclick: wipeDialog }, t('settings.wipeButton')))),
     h('p', { class: 'muted small about' },
-      `OTP Vault ${APP_VERSION} · ${t('settings.stats', { a: d.accounts.length, p: d.entries.length })} · ${persisted ? t('settings.persisted') : t('settings.notPersisted')}`),
+      `OTP Vault ${APP_VERSION} · ${t('settings.stats', { a: d.accounts.length, p: d.entries.length, k: d.identities.length })} · ${persisted ? t('settings.persisted') : t('settings.notPersisted')}`),
   );
 }
 
@@ -879,9 +896,18 @@ async function importBackup(obj) {
   const ids = new Set(vault.data().accounts.map(a => a.id));
   const addedCodes = await addAccounts(doc.accounts.filter(a => !ids.has(a.id)));
   const addedPw = addEntries(doc.entries);
+  let addedKeys = 0;
+  for (const list of ['identities', 'contacts']) {
+    const mine = vault.data()[list];
+    for (const k of doc[list]) {
+      if (mine.some(x => x.fingerprint === k.fingerprint)) continue;
+      mine.push(k);
+      addedKeys++;
+    }
+  }
   await vault.save();
   renderCurrent();
-  toast(t('import.backupDone', { c: addedCodes, n: addedPw }));
+  toast(t('import.backupDone', { c: addedCodes, n: addedPw, k: addedKeys }));
 }
 
 function wipeDialog() {

@@ -2,7 +2,7 @@
 // (so updates show up on the next visit) and fall back to the cache offline.
 // Bump VERSION when files change.
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = `otp-vault-${VERSION}`;
 const ASSETS = [
   './',
@@ -20,12 +20,15 @@ const ASSETS = [
   'js/i18n.js',
   'js/icons.js',
   'js/importers.js',
+  'js/keys-ui.js',
+  'js/keys.js',
   'js/model.js',
   'js/otp.js',
   'js/qr.js',
   'js/store.js',
   'js/vault.js',
   'vendor/jsQR.js',
+  'vendor/noble-pq.js',
   'vendor/qrcode.js',
   'icons/icon.svg',
   'icons/icon-192.png',
